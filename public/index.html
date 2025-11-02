@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="fr"><head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>CallPlanner PRO</title>
+<link rel="stylesheet" href="/styles.css"/></head>
+<body>
+<header><h1>CallPlanner PRO – Manager</h1></header>
+<div class="container">
+
+<div id="key_modal" style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.6);z-index:9999;">
+  <div style="background:#111;padding:20px;border-radius:12px;max-width:420px;width:100%;">
+    <h3 style="margin-top:0">Accès CallPlanner</h3>
+    <p><small>Entrez la clé d'accès fournie par le propriétaire.</small></p>
+    <input id="access_key_input" placeholder="Clé d'accès" style="width:100%;padding:10px;border-radius:8px;margin-top:8px;background:#0c0f14;color:#fff;border:1px solid #333" />
+    <div style="display:flex;gap:8px;margin-top:12px;"><button id="btn_key_submit">Valider</button><button id="btn_key_clear" style="background:#333;color:#fff">Effacer</button></div>
+    <div id="key_message" style="margin-top:8px"></div>
+  </div>
+</div>
+
+<div class="card"><h3>1) Unités & collaborateurs</h3>
+  <div class="row">
+    <div><label>Nom de l’unité</label><input id="unit_name" placeholder="Ex: Groupe 2 – Urssaf CESU"/></div>
+    <div><label>Collaborateurs (séparés par une virgule)</label><input id="collabs" placeholder="Ex: Laurent, Béatrice, Nathalie"/></div>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button id="btn_create_unit">Créer l’unité</button>
+    <div><label>Unités existantes</label><select id="unit_select"></select></div>
+  </div>
+  <div id="unit_info" style="margin-top:8px"></div>
+</div>
+
+<div class="card"><h3>2) Importer le planning Excel/CSV</h3>
+  <p><small>Colonnes: Date | Jour | Collaborateur | Slot | Canal | Statut | Commentaire. Slot: T1..T5 · Canal: TEL/CHAT/ABSENCE/FORMATION/REUNION</small></p>
+  <div class="row"><input type="file" id="file_input" accept=".xlsx,.csv"/><button id="btn_import">Importer</button></div>
+  <div style="margin-top:8px"><a class="link" href="/templates/planning_template.csv" download>Télécharger le modèle CSV</a></div>
+  <div id="import_status"></div>
+</div>
+
+<div class="card"><h3>3) Besoins TEL (par date & slot)</h3>
+  <div class="grid3">
+    <input id="need_date" placeholder="AAAA-MM-JJ"/>
+    <select id="need_slot"><option>T1</option><option>T2</option><option>T3</option><option>T4</option><option>T5</option></select>
+    <input id="need_tel" type="number" min="0" value="2"/>
+  </div>
+  <div style="margin-top:8px"><button id="btn_add_need">Ajouter besoin</button></div>
+  <div id="needs_list" style="margin-top:8px"></div>
+</div>
+
+<div class="card"><h3>4) Souhaits collaborateurs</h3>
+  <div class="row">
+    <input id="wish_agent" placeholder="Nom collaborateur (exact)"/>
+    <select id="wish_dow"><option value="1">Lundi</option><option value="2">Mardi</option><option value="3">Mercredi</option><option value="4">Jeudi</option><option value="5">Vendredi</option><option value="6">Samedi</option><option value="7">Dimanche</option></select>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <select id="wish_slot"><option>T1</option><option>T2</option><option>T3</option><option>T4</option><option>T5</option></select>
+    <select id="wish_prefer"><option value="true">Préfère</option><option value="false">Ne souhaite pas</option></select>
+  </div>
+  <div style="margin-top:8px"><button id="btn_add_wish">Ajouter souhait</button></div>
+  <div id="wishes_list" style="margin-top:8px"></div>
+</div>
+
+<div class="card"><h3>5) Calcul automatique & Export</h3>
+  <button id="btn_auto">Calculer les affectations TEL</button>
+  <div id="auto_status" style="margin-top:8px"></div>
+  <div style="margin-top:8px"><a id="export_link" class="link" href="#" style="display:none">📥 Exporter le planning (Excel)</a></div>
+</div>
+
+<div class="card"><h3>6) Sécurité — Clé d’accès</h3>
+  <p><small>Seule la personne possédant la clé propriétaire peut modifier la clé d’accès.</small></p>
+  <div class="row">
+    <div><label>Clé actuelle</label><input id="key_current" placeholder="Ancienne clé (obligatoire)"/></div>
+    <div><label>Nouvelle clé</label><input id="key_new" placeholder="Nouvelle clé (min. 6 caractères)"/></div>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <div><label>Clé propriétaire (confidentielle)</label><input id="owner_key" type="password" placeholder="••••••••"/></div>
+    <div><button id="btn_change_key" style="margin-top:28px">Changer la clé d’accès</button></div>
+  </div>
+  <div id="key_change_status" style="margin-top:8px"></div>
+</div>
+
+</div>
+<script>
+async function api(u, opts){ const key = localStorage.getItem('access_key')||''; opts=opts||{}; opts.headers = Object.assign(opts.headers||{}, key?{'x-access-key': key}:{}, {}); const r = await fetch(u, opts); if(!r.ok) throw new Error(await r.text()); return r.json(); }
+async function refreshUnits(){ const j = await api('/api/units'); const sel=document.getElementById('unit_select'); sel.innerHTML=(j.list||[]).map(u=>`<option value="${u.id}">${u.name} — ${u.id}</option>`).join(''); if(j.list&&j.list[0]){ unitId=j.list[0].id; sel.value=unitId; showUnit(unitId);} }
+
+document.addEventListener('DOMContentLoaded', function(){
+  const modal = document.getElementById('key_modal');
+  const input = document.getElementById('access_key_input');
+  const msg = document.getElementById('key_message');
+  const submit = document.getElementById('btn_key_submit');
+  const clear = document.getElementById('btn_key_clear');
+  const stored = localStorage.getItem('access_key');
+  if(stored){
+    fetch('/api/validate_key', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({key: stored})})
+    .then(r=>{ if(r.ok){ modal.style.display='none'; refreshUnits(); } else { modal.style.display='flex'; localStorage.removeItem('access_key'); } })
+    .catch(e=>{ modal.style.display='flex'; });
+  } else { modal.style.display='flex'; }
+  submit.onclick = async () => {
+    const k = input.value.trim();
+    if(!k){ msg.innerHTML = '<div class="alert err">Entrez une clé</div>'; return; }
+    try{
+      const res = await fetch('/api/validate_key', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({key: k}) });
+      if(res.ok){ localStorage.setItem('access_key', k); modal.style.display='none'; msg.innerHTML=''; refreshUnits(); }
+      else { msg.innerHTML = '<div class="alert err">Clé invalide</div>'; }
+    }catch(e){ msg.innerHTML = '<div class="alert err">Erreur de validation</div>'; }
+  };
+  clear.onclick = ()=>{ localStorage.removeItem('access_key'); input.value=''; msg.innerHTML=''; modal.style.display='flex'; };
+});
+
+let unitId = null;
+document.getElementById('btn_create_unit').onclick = async () => {
+  const name = document.getElementById('unit_name').value.trim();
+  const collabs = document.getElementById('collabs').value.split(',').map(s=>s.trim()).filter(Boolean);
+  const res = await api('/api/unit', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name, collaborators: collabs }) });
+  unitId = res.unitId; await refreshUnits(); document.getElementById('unit_info').innerHTML = `<div class="alert ok">Unité créée: <b>${res.name}</b> – ID: ${res.unitId}</div>`;
+};
+document.getElementById('unit_select').onchange = (e)=>{ unitId = e.target.value; showUnit(unitId); };
+async function showUnit(id){ if(!id) return; const j = await api(`/api/unit/${id}`); document.getElementById('unit_info').innerHTML = `<div class="alert ok">Unité: <b>${j.name}</b> – Collaborateurs: ${j.collaborators.map(c=>c.name).join(', ')}</div>`; const link = document.getElementById('export_link'); link.href = `/api/unit/${id}/export`; link.style.display = 'inline-block'; }
+
+document.getElementById('btn_import').onclick = async () => {
+  if(!unitId){ alert("Sélectionnez ou créez une unité."); return; }
+  const fi = document.getElementById('file_input');
+  if(!fi.files[0]){ alert("Choisissez un fichier .xlsx ou .csv"); return; }
+  const fd = new FormData(); fd.append('file', fi.files[0]);
+  const key = localStorage.getItem('access_key') || '';
+  const r = await fetch(`/api/unit/${unitId}/import`, { method:'POST', headers: key?{'x-access-key': key}: {}, body: fd });
+  const j = await r.json(); document.getElementById('import_status').innerHTML = j.ok ? `<div class="alert ok">Planning importé (${j.rows} lignes)</div>` : `<div class="alert err">${j.error||'Erreur'}</div>`;
+};
+
+document.getElementById('btn_add_need').onclick = async () => {
+  if(!unitId){ alert("Sélectionnez ou créez une unité."); return; }
+  const date = document.getElementById('need_date').value; const slot = document.getElementById('need_slot').value; const tel = parseInt(document.getElementById('need_tel').value||"0",10);
+  const j = await api(`/api/unit/${unitId}/needs`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ items:[{date,slot,tel}] }) });
+  document.getElementById('needs_list').innerHTML = `<div class="alert ok">Besoins enregistrés (${j.list.length} lignes)</div>`;
+};
+
+document.getElementById('btn_add_wish').onclick = async () => {
+  if(!unitId){ alert("Sélectionnez ou créez une unité."); return; }
+  const agentName = document.getElementById('wish_agent').value.trim();
+  const dayOfWeek = parseInt(document.getElementById('wish_dow').value,10);
+  const slot = document.getElementById('wish_slot').value;
+  const prefer = document.getElementById('wish_prefer').value === "true";
+  const j = await api(`/api/unit/${unitId}/wishes`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ items:[{agentName,dayOfWeek,slot,prefer}] }) });
+  document.getElementById('wishes_list').innerHTML = `<div class="alert ok">Souhait ajouté. Total: ${j.list.length}</div>`;
+};
+
+document.getElementById('btn_auto').onclick = async () => {
+  if(!unitId){ alert("Sélectionnez ou créez une unité."); return; }
+  const r = await api(`/api/unit/${unitId}/auto_schedule`, { method:'POST' });
+  const j = await r.json();
+  if(j.ok){
+    const alertHtml = (j.alerts||[]).map(a=>{
+      if(a.kind==='missing_tel') return `<div class="alert warn">Manque TEL – ${a.date} ${a.slot} : ${a.missing} non pourvus</div>`;
+      if(a.kind==='conflict') return `<div class="alert err">Conflit – ${a.date} ${a.slot} : ${a.agent}</div>`;
+      return `<div class="alert warn">${JSON.stringify(a)}</div>`;
+    }).join('');
+    document.getElementById('auto_status').innerHTML = `<div class="alert ok">Planning mis à jour.</div>${alertHtml}`;
+  } else {
+    document.getElementById('auto_status').innerHTML = `<div class="alert err">${j.error||'Erreur'}</div>`;
+  }
+};
+
+// Change access key (needs both access + owner key)
+const btnChangeKey = document.getElementById('btn_change_key');
+btnChangeKey.onclick = async () => {
+  const nowKey = document.getElementById('key_current').value.trim();
+  const newKey = document.getElementById('key_new').value.trim();
+  const ownerKey = document.getElementById('owner_key').value.trim();
+  const statusEl = document.getElementById('key_change_status');
+  if(!nowKey){ statusEl.innerHTML = '<div class="alert err">Indique la clé actuelle.</div>'; return; }
+  if(!newKey || newKey.length < 6){ statusEl.innerHTML = '<div class="alert err">Nouvelle clé trop courte (min. 6).</div>'; return; }
+  if(!ownerKey){ statusEl.innerHTML = '<div class="alert err">Entre la clé propriétaire.</div>'; return; }
+  try{
+    const r = await fetch('/api/key/change', {
+      method:'POST',
+      headers: {'Content-Type':'application/json','x-access-key': nowKey, 'x-owner-key': ownerKey},
+      body: JSON.stringify({ newKey })
+    });
+    const j = await r.json();
+    if(r.ok && j.ok){
+      localStorage.setItem('access_key', newKey);
+      statusEl.innerHTML = '<div class="alert ok">Clé changée avec succès. Tous les anciens accès sont désormais invalides.</div>';
+      document.getElementById('key_current').value='';
+      document.getElementById('key_new').value='';
+      document.getElementById('owner_key').value='';
+    } else {
+      statusEl.innerHTML = '<div class="alert err">'+(j.error||'Échec du changement de clé')+'</div>';
+    }
+  }catch(e){
+    statusEl.innerHTML = '<div class="alert err">Erreur réseau.</div>';
+  }
+};
+
+</script>
+</body></html>
